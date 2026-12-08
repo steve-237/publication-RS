@@ -16,9 +16,11 @@ jobs:
           GH_REPO: steve-237/publication-RS
         shell: bash
         run: |
-          set -euo pipefail
+          set -euxo pipefail
           tag=buffer-covers-2026-12-01
-          command -v ffmpeg || { sudo apt-get -qq update && sudo apt-get -qq install -y ffmpeg; }
+          python3 -m pip install -q --target "$RUNNER_TEMP/ffbin" imageio-ffmpeg
+          export PYTHONPATH="$RUNNER_TEMP/ffbin"
+          ff=$(python3 -c 'import imageio_ffmpeg;print(imageio_ffmpeg.get_ffmpeg_exe())')
           python3 - <<'PY'
           import math, struct, wave
           rate = 44100
@@ -46,8 +48,8 @@ jobs:
             out="${file%.jpg}-music.mp4"
             if printf '%s\n' "${assets[@]}" | grep -Fxq "$out"; then continue; fi
             gh release download "$tag" -p "$file"
-            ffmpeg -loglevel error -loop 1 -framerate 24 -i "$file" -i bed.wav -vf 'scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=0x10233c,setsar=1,format=yuv420p' -t 12 -c:v libx264 -preset veryfast -tune stillimage -crf 18 -c:a aac -b:a 128k -movflags +faststart "$out"
-            test "$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 "$out")" = aac
-            test "$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of csv=p=0 "$out")" = h264
+            "$ff" -nostdin -loglevel error -loop 1 -framerate 24 -i "$file" -i bed.wav -vf 'scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=0x10233c,setsar=1,format=yuv420p' -t 12 -c:v libx264 -preset veryfast -tune stillimage -crf 18 -c:a aac -b:a 128k -movflags +faststart "$out"
+            "$ff" -nostdin -v error -xerror -i "$out" -map 0:a:0 -map 0:v:0 -f null -
+
             gh release upload "$tag" "$out"
           done
